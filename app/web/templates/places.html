@@ -22,6 +22,8 @@
   .tab-btn.active { border-bottom-color: #2563eb; color: #2563eb; font-weight: 600; }
   .tab-panel { display: none; }
   .tab-panel.active { display: block; }
+  /* Keep the form clear of the sticky header (56px) when "bearbeiten" scrolls to it */
+  #manual-place-form { scroll-margin-top: 72px; }
   #map { height: 520px; border-radius: 6px; border: 1px solid #ddd; }
 
   /* Fullscreen map overlay — same layering as .lightbox-overlay in style.css */
@@ -230,7 +232,9 @@ function loadMapMarkers() {
         markers.push(marker);
       });
       markerCluster.addLayers(markers);
-      updateCount(Object.keys(byPlace).length, rows.length);
+      // Rows are mentions: manual places have no article, articles can name several places
+      const articleIds = new Set(rows.map(r => r.article_id).filter(id => id !== null));
+      updateCount(Object.keys(byPlace).length, articleIds.size);
       // Only auto-fit if user hasn't manually navigated yet
       if (bounds.length && !userHasNavigated) {
         leafletMap.fitBounds(bounds, { padding: [40, 40], maxZoom: 13 });

@@ -1,5 +1,6 @@
 """Places routes: list/search all places, edit/delete individual place."""
 
+import math
 import os
 import sqlite3
 from pathlib import Path
@@ -47,6 +48,9 @@ async def places_states():
 
 
 _DUPLICATE_MESSAGE = "Ein Ort mit diesem Namen und dieser Stadt existiert bereits."
+_COORD_MESSAGE = ("Ungültige Koordinaten: Bitte Breitengrad (-90 bis 90) und Längengrad "
+                  "(-180 bis 180) angeben oder beide Felder leeren.")
+_COORD_TOLERANCE = 1e-7  # precision of the lat/lng form inputs
 
 
 def _place_form(request: Request, place: dict | None = None,
@@ -64,19 +68,29 @@ def _refresh_places() -> Response:
     return response
 
 
-def _coord_fields(lat: str, lng: str) -> dict:
-    """Parse lat/lng form values; entering coordinates by hand counts as manual geocoding."""
-    fields: dict = {}
-    try:
-        if lat:
-            fields["lat"] = float(lat)
-        if lng:
-            fields["lng"] = float(lng)
-    except ValueError:
+def _coord_fields(lat: str, lng: str, existing: dict) -> dict:
+    """Return the coordinate fields to update, given the stored place.
+
+    The forms always submit the pre-filled coordinates, so only an actual change
+    counts as manual geocoding. Clearing both fields removes the coordinates.
+    Raises ValueError for incomplete, non-numeric or out-of-range input.
+    """
+    lat, lng = lat.strip(), lng.strip()
+    stored = (existing["lat"], existing["lng"])
+    if not lat and not lng:
+        if stored == (None, None):
+            return {}
+        return {"lat": None, "lng": None, "geocode_source": None}
+    new_lat, new_lng = float(lat), float(lng)
+    # Negated so that NaN is rejected too
+    if not (abs(new_lat) <= 90 and abs(new_lng) <= 180):
+        raise ValueError(f"coordinates out of range: {new_lat}, {new_lng}")
+    if None not in stored and all(
+        math.isclose(new, old, rel_tol=0, abs_tol=_COORD_TOLERANCE)
+        for new, old in zip((new_lat, new_lng), stored)
+    ):
         return {}
-    if fields:
-        fields["geocode_source"] = "manual"
-    return fields
+    return {"lat": new_lat, "lng": new_lng, "geocode_source": "manual"}
 
 
 @router.get("/places/new-form", response_class=HTMLResponse)
@@ -151,12 +165,16 @@ async def place_canonical_update(
         "city": city or None, "country": country or None,
         "state": state or None, "phone": phone or None,
         "hours": hours or None, "url": url or None, "is_active": is_active,
-        **_coord_fields(lat, lng),
     }
     # On error re-render the form with what was typed, keeping id and source intact
-    submitted = {**fields, "id": place_id, "source": existing["source"]}
+    submitted = {**fields, "lat": lat, "lng": lng,
+                 "id": place_id, "source": existing["source"]}
     if not name.strip():
         return _place_form(request, submitted, error="Name ist ein Pflichtfeld.")
+    try:
+        fields.update(_coord_fields(lat, lng, existing))
+    except ValueError:
+        return _place_form(request, submitted, error=_COORD_MESSAGE)
     try:
         update_canonical_place(place_id, fields, _DB)
     except sqlite3.IntegrityError:
@@ -252,15 +270,13 @@ async def place_update(
         "rating":      rating or None,
         "is_active":   is_active,
     }
+    existing = get_place(place_id, _DB)
+    if not existing:
+        return HTMLResponse("Ort nicht gefunden", status_code=404)
     try:
-        if lat:
-            fields["lat"] = float(lat)
-        if lng:
-            fields["lng"] = float(lng)
-        if lat or lng:
-            fields["geocode_source"] = "manual"
+        fields.update(_coord_fields(lat, lng, existing))
     except ValueError:
-        pass
+        return HTMLResponse(_COORD_MESSAGE, status_code=400)
     try:
         update_place(place_id, fields, _DB)
     except sqlite3.IntegrityError:

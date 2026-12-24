@@ -275,3 +275,115 @@ class TestPlaceEditing:
 
         assert response.headers.get("hx-refresh") == "true"
         assert [p["name"] for p in db_module.get_all_places(db_path=test_db)] == ["Neu"]
+
+    def _place_with_coords(self, test_db: Path, source: str | None) -> int:
+        place_id = self._manual_place(test_db)
+        db_module.update_canonical_place(
+            place_id, {"lat": 48.2, "lng": 16.38, "geocode_source": source}, test_db
+        )
+        return place_id
+
+    @pytest.mark.parametrize("source", [None, "nominatim"])
+    def test_unchanged_coordinates_keep_geocode_source(
+        self, client: TestClient, test_db: Path, source: str | None
+    ) -> None:
+        """The form always submits lat/lng; saving a phone number confirms no location."""
+        place_id = self._place_with_coords(test_db, source)
+
+        client.post(
+            f"/places/canonical/{place_id}/update",
+            data={"name": "Café Prückel", "phone": "01 1", "lat": "48.2", "lng": "16.38"},
+        )
+
+        place = db_module.get_canonical_place(place_id, test_db)
+        assert place["phone"] == "01 1"
+        assert place["geocode_source"] == source
+
+    def test_changed_coordinates_count_as_manual(
+        self, client: TestClient, test_db: Path
+    ) -> None:
+        place_id = self._place_with_coords(test_db, "nominatim")
+
+        client.post(
+            f"/places/canonical/{place_id}/update",
+            data={"name": "Café Prückel", "lat": "48.3", "lng": "16.38"},
+        )
+
+        place = db_module.get_canonical_place(place_id, test_db)
+        assert (place["lat"], place["geocode_source"]) == (48.3, "manual")
+
+    def test_cleared_coordinates_are_removed(self, client: TestClient, test_db: Path) -> None:
+        place_id = self._place_with_coords(test_db, "manual")
+
+        client.post(
+            f"/places/canonical/{place_id}/update",
+            data={"name": "Café Prückel", "lat": "", "lng": ""},
+        )
+
+        place = db_module.get_canonical_place(place_id, test_db)
+        assert (place["lat"], place["lng"], place["geocode_source"]) == (None, None, None)
+
+    def test_empty_coordinates_keep_failed_marker(
+        self, client: TestClient, test_db: Path
+    ) -> None:
+        """'failed' stops automatic geocoding retries; an unrelated edit must not reset it."""
+        place_id = self._manual_place(test_db)
+        db_module.mark_geocode_failed(place_id, test_db)
+
+        client.post(
+            f"/places/canonical/{place_id}/update",
+            data={"name": "Café Prückel", "phone": "01 1", "lat": "", "lng": ""},
+        )
+
+        assert db_module.get_canonical_place(place_id, test_db)["geocode_source"] == "failed"
+
+    @pytest.mark.parametrize(
+        ("lat", "lng"), [("48.3", ""), ("48,3", "16.38"), ("91", "16.38"), ("nan", "16.38")]
+    )
+    def test_invalid_coordinates_show_error_and_save_nothing(
+        self, client: TestClient, test_db: Path, lat: str, lng: str
+    ) -> None:
+        place_id = self._place_with_coords(test_db, "nominatim")
+
+        with strict_template_response():
+            response = client.post(
+                f"/places/canonical/{place_id}/update",
+                data={"name": "Neu", "lat": lat, "lng": lng},
+            )
+
+        assert "Koordinaten" in response.text
+        assert f'value="{lat}"' in response.text
+        place = db_module.get_canonical_place(place_id, test_db)
+        assert (place["name"], place["lat"]) == ("Café Prückel", 48.2)
+
+    def test_article_form_keeps_geocode_source(
+        self, client: TestClient, test_db: Path
+    ) -> None:
+        place_id = self._article_place(test_db)
+        db_module.update_place_coords(place_id, 47.07, 15.44, db_path=test_db)
+        link = db_module.get_places(1, test_db)[0]
+
+        response = client.post(
+            f"/places/{link['id']}",
+            data={"article_id": 1, "name": "Gasthaus Test", "city": "Graz",
+                  "phone": "0316 1", "lat": "47.07", "lng": "15.44"},
+            follow_redirects=False,
+        )
+
+        assert response.status_code == 303
+        place = db_module.get_canonical_place(place_id, test_db)
+        assert (place["phone"], place["geocode_source"]) == ("0316 1", "nominatim")
+
+    def test_article_form_rejects_invalid_coordinates(
+        self, client: TestClient, test_db: Path
+    ) -> None:
+        self._article_place(test_db)
+        link = db_module.get_places(1, test_db)[0]
+
+        response = client.post(
+            f"/places/{link['id']}",
+            data={"article_id": 1, "name": "Gasthaus Test", "lat": "91", "lng": "15"},
+            follow_redirects=False,
+        )
+
+        assert response.status_code == 400
