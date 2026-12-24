@@ -192,13 +192,21 @@ function saveMapState() {
   }));
 }
 
+let markerRequest = null;
+
 function loadMapMarkers() {
   if (!mapInitialized) return;
-  markerCluster.clearLayers();
+  // Only the latest filter state may draw markers
+  if (markerRequest) markerRequest.abort();
+  markerRequest = new AbortController();
 
-  fetch('/places/map-data?' + getFilterParams())
-    .then(r => r.json())
+  fetch('/places/map-data?' + getFilterParams(), { signal: markerRequest.signal })
+    .then(r => {
+      if (!r.ok) throw new Error(`map-data request failed: HTTP ${r.status}`);
+      return r.json();
+    })
     .then(rows => {
+      markerCluster.clearLayers();
       if (!rows.length) {
         updateCount(0, 0);
         return;
@@ -207,6 +215,7 @@ function loadMapMarkers() {
       const byPlace = {};
       rows.forEach(r => {
         if (!byPlace[r.id]) byPlace[r.id] = { ...r, articles: [] };
+        if (r.article_id === null) return;  // manual place without an article
         byPlace[r.id].articles.push({
           article_id:  r.article_id,
           headline:    r.headline,
@@ -245,6 +254,12 @@ function loadMapMarkers() {
       if (bounds.length && !userHasNavigated) {
         leafletMap.fitBounds(bounds, { padding: [40, 40], maxZoom: 13 });
       }
+    })
+    .catch(error => {
+      if (error.name === 'AbortError') return;
+      console.error(error);
+      markerCluster.clearLayers();
+      countControlDiv.textContent = 'Laden fehlgeschlagen';
     });
 }
 
