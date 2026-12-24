@@ -317,6 +317,40 @@ class TestMergePlacesKeepsMasterData:
         assert self._merge(db_path, {"description": "Ziel"})["description"] == "Ziel"
 
 
+class TestMergePlacesCoordinates:
+    """lat, lng and geocode_source describe one position and must move together."""
+
+    def _merge(self, db_path: Path, source: dict, target: dict) -> tuple:
+        source_id = db.insert_manual_place({"name": "Café Alt", "city": "Wien"}, db_path)
+        target_id = db.insert_manual_place({"name": "Café Neu", "city": "Wien"}, db_path)
+        db.update_canonical_place(source_id, source, db_path)
+        db.update_canonical_place(target_id, target, db_path)
+        db.merge_places(source_id, target_id, db_path)
+        place = db.get_canonical_place(target_id, db_path)
+        return place["lat"], place["lng"], place["geocode_source"]
+
+    @pytest.mark.parametrize("target_source", [None, "failed"])
+    def test_filled_coordinates_bring_their_source(
+        self, db_path: Path, target_source: str | None
+    ):
+        source = {"lat": 48.2, "lng": 16.3, "geocode_source": "nominatim"}
+        merged = self._merge(db_path, source, {"geocode_source": target_source})
+        assert merged == (48.2, 16.3, "nominatim")
+
+    def test_unverified_coordinates_stay_suspect(self, db_path: Path):
+        source = {"lat": 48.2, "lng": 16.3, "geocode_source": None}
+        merged = self._merge(db_path, source, {"geocode_source": "failed"})
+        assert merged == (48.2, 16.3, None)
+
+    def test_target_coordinates_and_source_are_kept(self, db_path: Path):
+        source = {"lat": 48.2, "lng": 16.3, "geocode_source": "nominatim"}
+        target = {"lat": 47.0, "lng": 15.4, "geocode_source": "manual"}
+        assert self._merge(db_path, source, target) == (47.0, 15.4, "manual")
+
+    def test_failed_marker_survives_without_any_coordinates(self, db_path: Path):
+        assert self._merge(db_path, {}, {"geocode_source": "failed"}) == (None, None, "failed")
+
+
 class TestGeocodeFailedMarker:
     """Places marked 'failed' are excluded from automatic retries only."""
 
