@@ -10,10 +10,13 @@ Both cases are caught here: filterwarnings turns Starlette DeprecationWarnings
 into errors so the test fails even when the local Starlette is still lenient.
 """
 
+import html
+import re
 import warnings
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Generator
+from urllib.parse import parse_qs
 
 import pytest
 from fastapi import FastAPI
@@ -134,6 +137,36 @@ class TestRoutesSmokeTest:
     def test_article_edit_not_found(self, client: TestClient) -> None:
         """Non-existent article edit returns 404, not 500."""
         assert client.get("/articles/999/edit").status_code == 404
+
+
+class TestPlacesFilterState:
+    """The filters live in the URL so that a reload after saving keeps them."""
+
+    def test_fragment_and_page_are_cached_separately(self, client: TestClient) -> None:
+        """Both share one URL; without Vary, 'back' could show the bare fragment."""
+        assert client.get("/places").headers["vary"] == "HX-Request"
+        fragment = client.get("/places", headers={"hx-request": "true"})
+        assert fragment.headers["vary"] == "HX-Request"
+
+    def test_sort_links_keep_all_filters(self, client: TestClient, test_db: Path) -> None:
+        db_module.insert_manual_place({"name": "Müller & Sohn", "city": "Wien"}, test_db)
+
+        response = client.get(
+            "/places", params={"q": "Müller & Sohn", "geocoded": "not_geocoded"}
+        )
+
+        link = re.search(r'href="/places\?([^"]*sort=name_asc)"', response.text)
+        query = parse_qs(html.unescape(link.group(1)))
+        assert query["q"] == ["Müller & Sohn"]
+        assert query["geocoded"] == ["not_geocoded"]
+
+    def test_delete_refreshes_the_page(self, client: TestClient, test_db: Path) -> None:
+        place_id = db_module.insert_manual_place({"name": "Alt", "city": "Wien"}, test_db)
+
+        response = client.post(f"/places/manual/{place_id}/delete", follow_redirects=False)
+
+        assert response.headers.get("hx-refresh") == "true"
+        assert db_module.get_canonical_place(place_id, test_db) is None
 
 
 class TestPlaceEditing:

@@ -3,12 +3,13 @@
   {% set desc_key = key ~ '_desc' %}
   {% set next_sort = desc_key if cur_sort == asc_key else asc_key %}
   {% set ind = ' ▲' if cur_sort == asc_key else (' ▼' if cur_sort == desc_key else '') %}
-  <th><a hx-get="{{ base_url }}&sort={{ next_sort }}" hx-target="#places-results"
+  <th><a hx-get="{{ base_url }}&sort={{ next_sort }}" hx-target="#places-results" hx-replace-url="true"
          href="{{ base_url }}&sort={{ next_sort }}">{{ label }}{{ ind }}</a></th>
 {% endmacro %}
 
 {% if places %}
-{% set _base = '/places?q=' ~ q ~ '&city=' ~ city ~ '&country=' ~ country ~ '&state=' ~ state ~ '&is_active=' ~ is_active %}
+{% set _base = '/places?' ~ {'q': q, 'city': city, 'country': country, 'state': state,
+                             'is_active': is_active, 'geocoded': geocoded} | urlencode %}
 <p class="places-count">{{ places | length }} Eintrag/Einträge</p>
 <table class="places-table">
   <thead>
@@ -85,8 +86,7 @@
           <br>
           <form hx-post="/places/manual/{{ p.id }}/delete"
                 hx-confirm="Eintrag wirklich löschen?"
-                hx-target="body"
-                hx-push-url="/places"
+                hx-swap="none"
                 style="display:inline">
             <button type="submit" class="merge-toggle" style="color:#dc2626">✕ löschen</button>
           </form>
