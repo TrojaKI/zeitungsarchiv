@@ -917,12 +917,22 @@ def merge_places(source_id: int, target_id: int, db_path: Path = _DEFAULT_DB_PAT
     with get_connection(db_path) as conn:
         # Fill in missing fields in target from source (never overwrite)
         for field in ("address", "postal_code", "city", "country", "phone", "hours", "url",
-                      "lat", "lng", "description", "state"):
+                      "description", "state"):
             conn.execute(
                 f"UPDATE places SET {field} = (SELECT {field} FROM places WHERE id = ?) "
                 f"WHERE id = ? AND {field} IS NULL",
                 (source_id, target_id),
             )
+        # Coordinates and their source belong together: copy them as one unit
+        conn.execute(
+            """UPDATE places
+               SET (lat, lng, geocode_source) =
+                   (SELECT lat, lng, geocode_source FROM places WHERE id = :source)
+               WHERE id = :target AND (lat IS NULL OR lng IS NULL)
+                 AND EXISTS (SELECT 1 FROM places WHERE id = :source
+                             AND lat IS NOT NULL AND lng IS NOT NULL)""",
+            {"source": source_id, "target": target_id},
+        )
         # Keep name_key/city_key in sync after potential city fill-in
         row = conn.execute("SELECT name, city FROM places WHERE id = ?", (target_id,)).fetchone()
         if row:
