@@ -374,6 +374,21 @@ class TestPlaceEditing:
         place = db_module.get_canonical_place(place_id, test_db)
         assert (place["phone"], place["geocode_source"]) == ("0316 1", "nominatim")
 
+    def test_article_form_empty_name_is_not_reported_as_duplicate(
+        self, client: TestClient, test_db: Path
+    ) -> None:
+        self._article_place(test_db)
+        link = db_module.get_places(1, test_db)[0]
+
+        response = client.post(
+            f"/places/{link['id']}",
+            data={"article_id": 1, "name": " ", "city": "Graz"},
+            follow_redirects=False,
+        )
+
+        assert response.status_code == 400
+        assert "Pflichtfeld" in response.text
+
     def test_article_form_rejects_invalid_coordinates(
         self, client: TestClient, test_db: Path
     ) -> None:

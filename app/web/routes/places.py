@@ -273,6 +273,8 @@ async def place_update(
     existing = get_place(place_id, _DB)
     if not existing:
         return HTMLResponse("Ort nicht gefunden", status_code=404)
+    if not name.strip():
+        return HTMLResponse("Name ist ein Pflichtfeld.", status_code=400)
     try:
         fields.update(_coord_fields(lat, lng, existing))
     except ValueError:

@@ -568,19 +568,29 @@ def update_place(pa_id: int, fields: dict, db_path: Path = _DEFAULT_DB_PATH) -> 
             ).fetchone()
             if not row:
                 return
-            place_id = row["place_id"]
-            # Keep name_key/city_key in sync when name or city changes
-            if "name" in place_fields or "city" in place_fields:
-                existing = conn.execute(
-                    "SELECT name, city FROM places WHERE id = ?", (place_id,)
-                ).fetchone()
-                new_name = (place_fields.get("name") or existing["name"] or "")
-                new_city = (place_fields.get("city") or existing["city"] or "")
-                place_fields["name_key"] = _make_key(new_name)
-                place_fields["city_key"]  = _make_key(new_city)
-            set_clause = ", ".join(f"{k} = :{k}" for k in place_fields)
-            place_fields["_id"] = place_id
-            conn.execute(f"UPDATE places SET {set_clause} WHERE id = :_id", place_fields)
+            _update_place_row(conn, row["place_id"], place_fields)
+
+
+def _update_place_row(conn: sqlite3.Connection, place_id: int, updates: dict) -> None:
+    """Update a places row and keep its dedup keys in sync with name and city."""
+    updates = dict(updates)
+    # name is NOT NULL — never overwrite it with None/empty
+    if "name" in updates and not (updates["name"] or "").strip():
+        del updates["name"]
+    if not updates:
+        return
+    if "name" in updates or "city" in updates:
+        existing = conn.execute(
+            "SELECT name, city FROM places WHERE id = ?", (place_id,)
+        ).fetchone()
+        if not existing:
+            return
+        updates["name_key"] = _make_key(updates.get("name") or existing["name"])
+        # An explicitly cleared city must clear city_key too
+        new_city = updates["city"] if "city" in updates else existing["city"]
+        updates["city_key"] = _make_key(new_city or "")
+    set_clause = ", ".join(f"{k} = :{k}" for k in updates)
+    conn.execute(f"UPDATE places SET {set_clause} WHERE id = :_id", {**updates, "_id": place_id})
 
 
 def update_place_coords(place_id: int, lat: float, lng: float,
@@ -782,28 +792,8 @@ def update_canonical_place(place_id: int, fields: dict,
     touched here — use update_place() for those.
     """
     updates = {k: v for k, v in fields.items() if k in _CANONICAL_PLACE_FIELDS}
-    if not updates:
-        return
-    # name is NOT NULL — never overwrite it with None/empty
-    if "name" in updates and not (updates["name"] or "").strip():
-        del updates["name"]
-        if not updates:
-            return
     with get_connection(db_path) as conn:
-        # Keep name_key/city_key in sync when name or city changes
-        if "name" in updates or "city" in updates:
-            existing = conn.execute(
-                "SELECT name, city FROM places WHERE id = ?", (place_id,)
-            ).fetchone()
-            if not existing:
-                return
-            new_name = updates.get("name") or existing["name"] or ""
-            new_city = updates["city"] if "city" in updates else existing["city"]
-            updates["name_key"] = _make_key(new_name)
-            updates["city_key"] = _make_key(new_city or "")
-        set_clause = ", ".join(f"{k} = :{k}" for k in updates)
-        updates["_id"] = place_id
-        conn.execute(f"UPDATE places SET {set_clause} WHERE id = :_id", updates)
+        _update_place_row(conn, place_id, updates)
 
 
 def get_canonical_place(place_id: int, db_path: Path = _DEFAULT_DB_PATH) -> dict | None:

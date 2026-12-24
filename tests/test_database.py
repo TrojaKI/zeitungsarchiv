@@ -296,6 +296,24 @@ class TestUpdateCanonicalPlaceCoversArticlePlaces:
         assert db.get_canonical_place(999_999, db_path) is None
 
 
+class TestUpdateArticlePlaceKeys:
+    """The article form must keep the dedup keys in sync like the places list does."""
+
+    def test_clearing_city_resets_city_key(self, db_path: Path):
+        article_id = db.insert_article(_article(), db_path)
+        extracted = {"name": "Gasthaus Test", "city": "Wien"}
+        db.insert_places(article_id, [extracted], db_path)
+        link = db.get_places(article_id, db_path)[0]
+
+        db.update_place(link["id"], {"name": "Gasthaus Test", "city": None}, db_path)
+
+        assert db.get_canonical_place(link["place_id"], db_path)["city_key"] == ""
+        # A later mention without a city must reuse the place, not create a duplicate
+        other_id = db.insert_article(_article(), db_path)
+        db.insert_places(other_id, [{"name": "Gasthaus Test"}], db_path)
+        assert db.get_places(other_id, db_path)[0]["place_id"] == link["place_id"]
+
+
 class TestMergePlacesKeepsMasterData:
     """The source row is deleted, so its data must survive in the target."""
 
