@@ -77,12 +77,12 @@
     <div></div>
     <div>
       <label style="font-size:.85rem;color:#6b7280">Breitengrad (lat)</label>
-      <input type="number" step="0.0000001" name="lat" value="{{ place.lat or '' }}"
+      <input type="number" step="0.0000001" name="lat" value="{{ place.lat if place.lat is not none else '' }}"
              style="width:100%">
     </div>
     <div>
       <label style="font-size:.85rem;color:#6b7280">Längengrad (lng)</label>
-      <input type="number" step="0.0000001" name="lng" value="{{ place.lng or '' }}"
+      <input type="number" step="0.0000001" name="lng" value="{{ place.lng if place.lng is not none else '' }}"
              style="width:100%">
     </div>
     {% endif %}

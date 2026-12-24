@@ -22,6 +22,8 @@
   .tab-btn.active { border-bottom-color: #2563eb; color: #2563eb; font-weight: 600; }
   .tab-panel { display: none; }
   .tab-panel.active { display: block; }
+  /* Keep the form clear of the sticky header (56px) when "bearbeiten" scrolls to it */
+  #manual-place-form { scroll-margin-top: 72px; }
   #map { height: 520px; border-radius: 6px; border: 1px solid #ddd; }
 
   /* Fullscreen map overlay — same layering as .lightbox-overlay in style.css */
@@ -154,6 +156,12 @@ function ratingColor(articles) {
   return RATING_DEFAULT;
 }
 
+// Popup content comes from OCR, LLM output and user input — never trust it as HTML
+function escapeHtml(value) {
+  const entities = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
+  return String(value).replace(/[&<>"']/g, character => entities[character]);
+}
+
 let mapInitialized = false;
 let leafletMap = null;
 let markerCluster = null;
@@ -216,21 +224,23 @@ function loadMapMarkers() {
         });
         const articleLinks = p.articles.map(a => {
           const ratingBadge = a.rating
-            ? ` <span class="rating-badge">${a.rating}</span>` : '';
+            ? ` <span class="rating-badge">${escapeHtml(a.rating)}</span>` : '';
           const desc = a.description
-            ? `<p style="margin:.2rem 0;font-size:.85rem">${a.description.substring(0, 100)}${a.description.length > 100 ? '…' : ''}</p>` : '';
-          return `<div style="margin-top:.4rem">${desc}<a href="/articles/${a.article_id}">${a.headline || '#' + a.article_id}</a>${ratingBadge}</div>`;
+            ? `<p style="margin:.2rem 0;font-size:.85rem">${escapeHtml(a.description.substring(0, 100))}${a.description.length > 100 ? '…' : ''}</p>` : '';
+          return `<div style="margin-top:.4rem">${desc}<a href="/articles/${a.article_id}">${escapeHtml(a.headline || '#' + a.article_id)}</a>${ratingBadge}</div>`;
         }).join('');
         marker.bindPopup(
-          `<strong>${p.name || '?'}</strong>` +
-          (p.city ? `<div style="color:#666;font-size:.85rem">${p.city}</div>` : '') +
+          `<strong>${escapeHtml(p.name || '?')}</strong>` +
+          (p.city ? `<div style="color:#666;font-size:.85rem">${escapeHtml(p.city)}</div>` : '') +
           articleLinks
         );
         bounds.push([p.lat, p.lng]);
         markers.push(marker);
       });
       markerCluster.addLayers(markers);
-      updateCount(Object.keys(byPlace).length, rows.length);
+      // Rows are mentions: manual places have no article, articles can name several places
+      const articleIds = new Set(rows.map(r => r.article_id).filter(id => id !== null));
+      updateCount(Object.keys(byPlace).length, articleIds.size);
       // Only auto-fit if user hasn't manually navigated yet
       if (bounds.length && !userHasNavigated) {
         leafletMap.fitBounds(bounds, { padding: [40, 40], maxZoom: 13 });

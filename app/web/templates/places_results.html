@@ -39,7 +39,7 @@
           </form>
           <button class="merge-toggle" type="button"
                   hx-get="/places/canonical/{{ p.id }}/edit-form"
-                  hx-target="#manual-place-form" hx-swap="innerHTML"
+                  hx-target="#manual-place-form" hx-swap="innerHTML show:#manual-place-form:top"
                   title="Stammdaten bearbeiten">&#x270E; bearbeiten</button>
           {% if p.source == 'manual' %}
           <form hx-post="/places/manual/{{ p.id }}/geocode" hx-swap="none">
