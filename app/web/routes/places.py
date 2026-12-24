@@ -185,7 +185,7 @@ async def place_canonical_update(
 @router.post("/places/manual/{place_id}/delete")
 async def manual_place_delete(place_id: int):
     delete_manual_place(place_id, _DB)
-    return RedirectResponse("/places", status_code=303)
+    return _refresh_places()
 
 
 @router.post("/places/manual/{place_id}/geocode", response_class=HTMLResponse)
@@ -223,9 +223,9 @@ async def places_list(
     ctx = _ctx(request, places=places, q=q, city=city, country=country, state=state,
                is_active=is_active, sort=sort, geocoded=geocoded, **opts)
     # HTMX partial request: return only the results fragment
-    if request.headers.get("hx-request"):
-        return _templates.TemplateResponse(request, "places_results.html", ctx)
-    return _templates.TemplateResponse(request, "places.html", ctx)
+    template = "places_results.html" if request.headers.get("hx-request") else "places.html"
+    # Fragment and full page share one URL, so caches must keep them apart
+    return _templates.TemplateResponse(request, template, ctx, headers={"Vary": "HX-Request"})
 
 
 @router.get("/places/map-data", response_class=JSONResponse)
