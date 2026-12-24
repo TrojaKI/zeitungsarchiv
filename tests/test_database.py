@@ -296,6 +296,27 @@ class TestUpdateCanonicalPlaceCoversArticlePlaces:
         assert db.get_canonical_place(999_999, db_path) is None
 
 
+class TestMergePlacesKeepsMasterData:
+    """The source row is deleted, so its data must survive in the target."""
+
+    def _merge(self, db_path: Path, target_fields: dict) -> dict:
+        source_id = db.insert_manual_place({"name": "Café Alt", "city": "Wien"}, db_path)
+        target_id = db.insert_manual_place({"name": "Café Neu", "city": "Wien"}, db_path)
+        db.update_canonical_place(
+            source_id, {"description": "Notiz", "state": "Wien"}, db_path
+        )
+        db.update_canonical_place(target_id, target_fields, db_path)
+        db.merge_places(source_id, target_id, db_path)
+        return db.get_canonical_place(target_id, db_path)
+
+    def test_merge_fills_missing_description_and_state(self, db_path: Path):
+        place = self._merge(db_path, {})
+        assert (place["description"], place["state"]) == ("Notiz", "Wien")
+
+    def test_merge_does_not_overwrite_target_description(self, db_path: Path):
+        assert self._merge(db_path, {"description": "Ziel"})["description"] == "Ziel"
+
+
 class TestGeocodeFailedMarker:
     """Places marked 'failed' are excluded from automatic retries only."""
 

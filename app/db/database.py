@@ -917,7 +917,7 @@ def merge_places(source_id: int, target_id: int, db_path: Path = _DEFAULT_DB_PAT
     with get_connection(db_path) as conn:
         # Fill in missing fields in target from source (never overwrite)
         for field in ("address", "postal_code", "city", "country", "phone", "hours", "url",
-                      "lat", "lng"):
+                      "lat", "lng", "description", "state"):
             conn.execute(
                 f"UPDATE places SET {field} = (SELECT {field} FROM places WHERE id = ?) "
                 f"WHERE id = ? AND {field} IS NULL",
