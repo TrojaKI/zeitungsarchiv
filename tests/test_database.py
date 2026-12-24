@@ -351,6 +351,25 @@ class TestMergePlacesCoordinates:
         assert self._merge(db_path, {}, {"geocode_source": "failed"}) == (None, None, "failed")
 
 
+class TestGeocodedPlacesForMap:
+    """The map can only pin places that have coordinates, whatever the filter says."""
+
+    @pytest.mark.parametrize(
+        ("geocoded", "expected"),
+        [("", ["Mit"]), ("geocoded", ["Mit"]), ("not_geocoded", [])],
+    )
+    def test_never_returns_places_without_coordinates(
+        self, db_path: Path, geocoded: str, expected: list[str]
+    ):
+        place_id = db.insert_manual_place({"name": "Mit", "city": "Wien"}, db_path)
+        db.update_place_coords(place_id, 48.2, 16.3, db_path=db_path)
+        db.insert_manual_place({"name": "Ohne", "city": "Wien"}, db_path)
+
+        places = db.get_geocoded_places(geocoded=geocoded, db_path=db_path)
+
+        assert [place["name"] for place in places] == expected
+
+
 class TestGeocodeFailedMarker:
     """Places marked 'failed' are excluded from automatic retries only."""
 

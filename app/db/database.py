@@ -678,19 +678,16 @@ def get_geocoded_places(
     and build multi-article popups for places referenced in several articles.
     Only active places (is_active=1) are included — closed venues are hidden from map.
     """
-    params: list = []
     if geocoded == "not_geocoded":
-        geo_condition = "(p.lat IS NULL OR p.lng IS NULL)"
-    else:
-        # default ("" or "geocoded"): only show places that can be pinned on the map
-        geo_condition = "p.lat IS NOT NULL AND p.lng IS NOT NULL"
-    sql = f"""
+        return []  # nothing to pin on a map
+    params: list = []
+    sql = """
         SELECT p.id, p.name, p.city, p.country, p.lat, p.lng, p.source,
                pa.description, pa.rating, pa.article_id, a.headline
         FROM places p
         LEFT JOIN place_articles pa ON pa.place_id = p.id
         LEFT JOIN articles a ON a.id = pa.article_id
-        WHERE {geo_condition} AND p.is_active = 1
+        WHERE p.lat IS NOT NULL AND p.lng IS NOT NULL AND p.is_active = 1
     """
     if query:
         q = f"%{query.lower()}%"
